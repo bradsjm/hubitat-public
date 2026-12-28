@@ -29,7 +29,7 @@ library(
         importUrl: 'https://raw.githubusercontent.com/bradsjm/hubitat-drivers/main/ESPHome/ESPHome-API-Library.groovy'
 )
 
-@Field static final String API_HELPER_VERSION = '1.3.4'
+@Field static final String API_HELPER_VERSION = '1.3.5'
 
 import groovy.transform.CompileStatic
 import groovy.transform.Field
@@ -81,13 +81,13 @@ void openSocket() {
     scheduleConnect()
 }
 
-void closeSocket(String reason) {
+void closeSocket(String reason, boolean notifyDevice = true) {
     unschedule('healthCheck')
     unschedule('sendMessageQueue')
     espReceiveBuffer.remove(device.id)
     // FIX-19: WARN — every caller of closeSocket() is a lost or dropped connection
     log.warn "ESPHome closing socket to ${settings.ipAddress}:${API_PORT_NUMBER}: ${reason}"
-    if (!isOffline()) {
+    if (notifyDevice && !isOffline()) {
         sendMessage(MSG_DISCONNECT_REQUEST)
     }
     setNetworkStatus('offline', reason)
@@ -146,8 +146,15 @@ void espHomeCoverCommand(Map tags) {
     ], MSG_COVER_STATE_RESPONSE)
 }
 
-void espHomeDisconnectRequest() {
-    closeSocket('requested by device')
+// FIX-20: acknowledge with DisconnectResponse, as the protocol requires, instead of answering the
+// device's DisconnectRequest with one of our own. ESPHome 2026.7+ may also say why (field 1).
+void espHomeDisconnectRequest(Map tags = [:]) {
+    String reason = 'requested by device'
+    if (getIntTag(tags, 1) == DISCONNECT_REASON_PROVISIONING_CLOSED) {
+        reason = 'device provisioning window has closed - power-cycle the device to reopen it'
+    }
+    sendMessage(MSG_DISCONNECT_RESPONSE)
+    closeSocket(reason, false)
     state.reconnectDelay = MAX_RECONNECT_SECONDS
     scheduleConnect()
 }
@@ -354,13 +361,13 @@ void parse(String hexString) {
 //         Plaintext-only devices (the vast majority) are completely unaffected.
 private void handleNoiseProtocolDetected() {
     log.error(
-        'ESPHome Noise protocol (api_encryption:) detected on ' + settings.ipAddress + '\n' +
+        'ESPHome API encryption (Noise protocol) detected on ' + settings.ipAddress + '\n' +
         '  ► This driver does NOT support encrypted connections.\n' +
-        '  ► FIX: remove the api_encryption: section from your ESPHome YAML and re-flash the device.\n' +
+        '  ► FIX: remove the encryption: key from the api: section of your ESPHome YAML and re-flash the device.\n' +
         '  ► Reconnect attempts will slow to every ' + MAX_RECONNECT_SECONDS + ' seconds.'
     )
     state.noiseDetected = true
-    closeSocket('Noise protocol not supported — remove api_encryption: from ESPHome YAML')
+    closeSocket('Noise protocol not supported — remove encryption: from api: in the ESPHome YAML')
     state.reconnectDelay = MAX_RECONNECT_SECONDS
     scheduleConnect()
 }
@@ -594,7 +601,8 @@ private static Map espHomeSirenState(Map<Integer, List> tags) {
 private static Map espHomeSwitchState(Map<Integer, List> tags, boolean isDigital) {
     return [
         type: 'state', platform: 'switch', isDigital: isDigital,
-        key: getLongTag(tags, 1), state: getBooleanTag(tags, 2)
+        key: getLongTag(tags, 1), state: getBooleanTag(tags, 2),
+        hasState: getBooleanTag(tags, 4, true) // FIX-21: field 4 here, 3 is device_id
     ]
 }
 
@@ -619,7 +627,7 @@ private static Map espHomeTextSensorState(Map<Integer, List> tags) {
 //   1=key  2=mode  3=current_temperature  4=target_temperature
 //   5=target_temperature_low  6=target_temperature_high  8=action
 //   9=fan_mode  10=swing_mode  11=custom_fan_mode  12=preset
-//   13=custom_preset  14=current_humidity  15=target_humidity
+//   13=custom_preset  14=current_humidity  15=target_humidity  17=missing_state
 @CompileStatic
 private static Map espHomeClimateState(Map<Integer, List> tags) {
     return [
@@ -637,7 +645,8 @@ private static Map espHomeClimateState(Map<Integer, List> tags) {
         preset: getIntTag(tags, 12),
         customPreset: getStringTag(tags, 13),
         currentHumidity: getFloatTag(tags, 14),
-        targetHumidity: getFloatTag(tags, 15)
+        targetHumidity: getFloatTag(tags, 15),
+        hasState: getBooleanTag(tags, 17, true) // FIX-21
     ]
 }
 
@@ -862,7 +871,7 @@ private void parseMessage(ByteArrayInputStream stream, long length) {
 
     switch (msgType) {
         case MSG_DISCONNECT_REQUEST:
-            espHomeDisconnectRequest(); break
+            espHomeDisconnectRequest(tags); break
         case MSG_PING_REQUEST:
             sendMessage(MSG_PING_RESPONSE); break
         // FIX-13: completes FIX-6. ESPHome 2025.10-2025.12 built with USE_API_PASSWORD still
@@ -1088,6 +1097,7 @@ private void espHomeHelloResponse(Map tags) {
     // can branch on API version for the ConnectResponse stall fix
     state.apiVersionMajor = getIntTag(tags, 1)
     state.apiVersionMinor = getIntTag(tags, 2)
+    state.remove('noiseDetected') // FIX-22: a plaintext reply means encryption is no longer on
 
     if (getIntTag(tags, 1) > 1) {
         log.error 'ESPHome API version > 1 not supported - disconnecting'
@@ -1571,6 +1581,10 @@ private static String formatMacAddress(Long macAddress) {
 // ESPHome Protobuf Enumerations
 // https://github.com/esphome/aioesphomeapi/blob/main/aioesphomeapi/api.proto
 // =============================================================================
+
+// DisconnectRequest reason
+@Field static final int DISCONNECT_REASON_UNSPECIFIED         = 0
+@Field static final int DISCONNECT_REASON_PROVISIONING_CLOSED = 1
 
 // Message type numbers
 @Field static final int MSG_HELLO_REQUEST                 = 1
