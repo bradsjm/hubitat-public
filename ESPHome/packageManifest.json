@@ -1,13 +1,13 @@
 {
   "packageName": "ESPHome Native API Library",
   "author": "Jonathan Bradshaw",
-  "version": "1.3.3",
+  "version": "1.3.5",
   "minimumHEVersion": "2.1.9",
   "communityLink": "https://community.hubitat.com/t/esphome-hubitat/68341",
   "documentationLink": "https://github.com/bradsjm/hubitat-drivers/blob/main/ESPHome/README.md",
   "licenseFile": "https://raw.githubusercontent.com/bradsjm/hubitat-drivers/main/LICENSE",
-  "dateReleased": "2026-08-01",
-  "releaseNotes": "v1.3.3 - Quieter logs. Since v1.3 the keepalive path logged four unguarded debug lines per device per minute, plus an INFO line on every ping response that no preference could turn off. Heartbeat logging is now behind the driver's logEnable preference, and the network status line logs at INFO only when the status actually changes, so connect and disconnect events are still visible.",
+  "dateReleased": "2026-12-28",
+  "releaseNotes": "v1.3.5 - Health checks now run on a steady timer, so devices that report often no longer flood the debug log or postpone the check indefinitely (thanks bcn-israelforst). Switch and climate state messages now carry hasState, so drivers can tell an unknown state from off. Disconnects requested by a device are acknowledged properly, with the reason logged. The error for encrypted devices names the right YAML setting. An unreachable device now gives up connecting after 5 seconds instead of holding up every other device for 30. New devices no longer get a false warning about a missing networkStatus attribute. Also includes v1.3.4: connection status is tracked reliably on drivers that do not declare the networkStatus attribute, and lost connections log as warnings.",
   "bundles": [
     {
       "id": "948fa4dc-8209-442b-b590-749f0ae899a0",
