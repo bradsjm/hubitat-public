@@ -32,6 +32,7 @@ def fixture = { String id ->
     def device = new Expando(id: id, disabled: false)
     device.isDisabled = { -> device.disabled }
     device.currentValue = { String name -> attributes[name] }
+    device.hasAttribute = { String name -> name == 'networkStatus' }
     device.updateDataValue = { String name, String value -> }
     def socket = new Expando()
     socket.sendMessage = { String value -> writes << value }
