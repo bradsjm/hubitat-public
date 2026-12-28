@@ -52,8 +52,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 @Field static final int CLIENT_API_VERSION_MINOR = 14
 @Field static final int SEND_RETRY_COUNT = 5
 @Field static final int SEND_RETRY_SECONDS = 5
-// FIX-23: the hub opens raw sockets one at a time, so an unreachable address holds up every other
-// device's connection until it times out. Hubitat's default is 30 seconds.
 @Field static final int CONNECT_TIMEOUT_MS = 5000
 @Field static final int MAX_RECONNECT_SECONDS = 60
 @Field static final String NETWORK_ATTRIBUTE = 'networkStatus' // Device attribute
@@ -1312,9 +1310,6 @@ private void setNetworkStatus(String status, String reason = '') {
     boolean changed = state.networkStatus != status
     state.networkStatus = status
     sendEvent([ name: NETWORK_ATTRIBUTE, value: status, descriptionText: descriptionText ])
-    // FIX-19: warn once if the driver never declared the attribute, rather than degrading silently.
-    // FIX-24: ask the device directly. currentValue() is still null right after the first
-    // sendEvent on a new device, which triggered this warning on drivers that do declare it.
     if (!device.hasAttribute(NETWORK_ATTRIBUTE)) {
         if (!state.networkAttributeMissing) {
             state.networkAttributeMissing = true
